@@ -91,14 +91,14 @@ def test_difficult_names(name):
 
 def test_bad_row_does_not_stop_the_others(monkeypatch):
     import generation
-    real = generation.replace_text
+    real = generation.fill_placeholders
 
-    def fails_for_bad(obj, old, new):
-        if new == "Bad Row":
+    def fails_for_bad(p, values):
+        if values["NOM"] == "Bad Row":
             raise ValueError("secret detail")
-        real(obj, old, new)
+        real(p, values)
 
-    monkeypatch.setattr(generation, "replace_text", fails_for_bad)
+    monkeypatch.setattr(generation, "fill_placeholders", fails_for_bad)
     resp = post([row("Luc Roy"), [None] * 8, row("Bad Row")])
     assert list(forms(resp).values()) == ["Luc Roy | Actif | Cuisine"]
     assert resp.headers["x-forms-failed"] == "1"
