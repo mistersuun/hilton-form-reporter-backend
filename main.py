@@ -19,6 +19,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Forms-Failed"],
 )
 # ----------------------------------------------
 
@@ -28,15 +29,16 @@ async def generate(
     template: UploadFile = File(...)
 ):
     # Vérification des extensions
-    if not excel.filename.lower().endswith((".xls", ".xlsx")):
-        raise HTTPException(400, "Format Excel invalide")
+    if not excel.filename.lower().endswith(".xlsx"):
+        raise HTTPException(400, "Format Excel invalide : enregistrez le fichier au format .xlsx")
     if not template.filename.lower().endswith(".docx"):
         raise HTTPException(400, "Format Word invalide")
 
     with TemporaryDirectory() as tmp:
         tmpdir = pathlib.Path(tmp)
-        excel_fp = tmpdir / excel.filename
-        tpl_fp   = tmpdir / template.filename
+        # Noms fixes : ne jamais utiliser le nom envoyé par le client comme chemin
+        excel_fp = tmpdir / "input.xlsx"
+        tpl_fp   = tmpdir / "template.docx"
 
         # Sauvegarde les uploads
         with open(excel_fp, "wb") as f:
@@ -46,7 +48,7 @@ async def generate(
 
         out_dir = tmpdir / "output"
         try:
-            run_reporter(excel_fp, tpl_fp, out_dir)
+            errors = run_reporter(excel_fp, tpl_fp, out_dir)
         except HTTPException:
             # Remonte les 400 personnalisés
             raise
@@ -59,10 +61,16 @@ async def generate(
         with ZipFile(buf, "w") as zipf:
             for file in out_dir.glob("*.docx"):
                 zipf.write(file, file.name)
+            if errors:
+                # utf-8-sig : le Bloc-notes et Word affichent bien les accents
+                zipf.writestr("ERREURS.txt", "\r\n".join(errors).encode("utf-8-sig"))
         buf.seek(0)
 
         return StreamingResponse(
             buf,
             media_type="application/zip",
-            headers={"Content-Disposition": "attachment; filename=reports.zip"}
+            headers={
+                "Content-Disposition": "attachment; filename=reports.zip",
+                "X-Forms-Failed": str(len(errors)),
+            }
         )
